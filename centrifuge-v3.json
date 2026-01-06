@@ -1,0 +1,201 @@
+{
+  "name": "centrifuge-v3",
+  "created": "2025-12-25T00:00:00",
+  "description": "Centrifuge Protocol V3 - Decentralized onchain asset management",
+  "source_path": "C:\\Users\\Erik\\Desktop\\\u0426\u0435\u043d\u0442\u0440\u043e\u0444\u0443\u0433\u0430\u0442\u0430\\protocol-v3-3",
+  "git_remote": "https://github.com/centrifuge/protocol-v3.git",
+  "bounty_url": "https://cantina.xyz/bounties/6cc9d51a-ac1e-4385-a88a-a3924e40c00e",
+  "audits_path": "C:\\Users\\Erik\\Desktop\\\u0426\u0435\u043d\u0442\u0440\u043e\u0444\u0443\u0433\u0430\u0442\u0430\\protocol-v3-3\\docs\\audits",
+  "frozen_commit": "abaf52ed12e4cafdb1a42475b71b4b8e3b6566f6",
+  "bounty_info": {
+    "platform": "Cantina",
+    "max_reward": 250000,
+    "severity_rewards": {
+      "critical": 250000,
+      "high": 50000,
+      "medium": 5000
+    },
+    "start_date": "2025-07-17",
+    "submissions_count": 110
+  },
+  "scope": {
+    "trusted_roles": [
+      "hub_manager",
+      "pool_manager",
+      "guardian",
+      "admin",
+      "operator",
+      "bridge_adapter"
+    ],
+    "out_of_scope_keywords": [
+      "fee-on-transfer",
+      "ERC777",
+      "rebasing token",
+      "zksync"
+    ],
+    "in_scope_contracts": [
+      "*Hub*",
+      "*Spoke*",
+      "*AsyncRequestManager*",
+      "*AsyncVault*",
+      "*SyncDepositVault*",
+      "*BatchRequestManager*",
+      "*Gateway*",
+      "*AxelarAdapter*",
+      "*WormholeAdapter*",
+      "*LayerZeroAdapter*",
+      "*ShareClassManager*",
+      "*BalanceSheet*",
+      "*PoolEscrow*",
+      "*ProtocolGuardian*",
+      "*OpsGuardian*",
+      "*Root*",
+      "*VaultRouter*",
+      "*MultiAdapter*"
+    ],
+    "out_of_scope_contracts": [
+      "*Test*",
+      "*Mock*",
+      "*Script*"
+    ],
+    "known_issues": [
+      {
+        "name": "Hub.createPool griefing",
+        "description": "Griefing issue on Hub.createPool is acknowledged",
+        "keywords": [
+          "createPool",
+          "griefing",
+          "Hub"
+        ]
+      },
+      {
+        "name": "Asset arbitrage",
+        "description": "Arbitrage between different assets/currencies in the same pool (solved by identity valuation)",
+        "keywords": [
+          "arbitrage",
+          "assets",
+          "currencies",
+          "valuation"
+        ]
+      },
+      {
+        "name": "Cross-chain timing",
+        "description": "Cross-chain message timing issues (wrong order, race conditions) - EXCEPT token loss",
+        "keywords": [
+          "timing",
+          "race condition",
+          "message order"
+        ]
+      },
+      {
+        "name": "GasService estimation",
+        "description": "GasService estimate under/overestimation is acknowledged",
+        "keywords": [
+          "GasService",
+          "estimate",
+          "gas cost"
+        ]
+      },
+      {
+        "name": "Subsidized funds spam",
+        "description": "Will add min investment limits",
+        "keywords": [
+          "subsidized",
+          "spam",
+          "minimum investment"
+        ]
+      },
+      {
+        "name": "AsyncRequest price timing",
+        "description": "AsyncRequest._withdraw() price timing during approval",
+        "keywords": [
+          "AsyncRequest",
+          "_withdraw",
+          "price timing",
+          "approval"
+        ]
+      },
+      {
+        "name": "Root.relySchedule bypass",
+        "description": "Root.relySchedule timelock bypass is acknowledged",
+        "keywords": [
+          "relySchedule",
+          "timelock",
+          "bypass"
+        ]
+      }
+    ],
+    "severity_caps": {
+      "trusted_role_abuse": "Medium",
+      "malicious_pool_manager": "Medium",
+      "compromised_adapter": "Medium"
+    }
+  },
+  "priority_targets": {
+    "critical_areas": [
+      {
+        "name": "Batch Callback Reentrancy",
+        "contracts": [
+          "BatchRequestManager",
+          "VaultRouter"
+        ],
+        "description": "New WithBatch callback system - highest priority for reentrancy testing"
+      },
+      {
+        "name": "Cross-chain Token Loss",
+        "contracts": [
+          "Gateway",
+          "AxelarAdapter",
+          "WormholeAdapter",
+          "LayerZeroAdapter"
+        ],
+        "description": "Tokens stuck or lost in cross-chain operations - explicitly in scope"
+      },
+      {
+        "name": "Share Transfer Edge Cases",
+        "contracts": [
+          "ShareClassManager",
+          "SimplePriceManager"
+        ],
+        "description": "Recently fixed underflow - look for similar patterns"
+      },
+      {
+        "name": "Access Control After Auth Removal",
+        "contracts": [
+          "NAVManager",
+          "SimplePriceManager",
+          "BatchRequestManager"
+        ],
+        "description": "Auth was removed from these - verify no unauthorized access"
+      }
+    ],
+    "recent_changes": [
+      {
+        "commit": "88ccb68b",
+        "description": "Refund always if WithBatch",
+        "date": "2025-10-20"
+      },
+      {
+        "commit": "4735070b",
+        "description": "Block nested multicall",
+        "date": "2025-10-19"
+      },
+      {
+        "commit": "27ebe5c8",
+        "description": "Share transfer underflow fix",
+        "severity": "HIGH"
+      },
+      {
+        "commit": "5cd5bf85",
+        "description": "Reserve underflow in PoolEscrow",
+        "severity": "MEDIUM"
+      }
+    ]
+  },
+  "threat_model": null,
+  "last_analyzed": "2026-01-04T08:17:08.806278",
+  "_meta": {
+    "version": "1.0",
+    "last_modified": "2026-01-04T08:17:08.806301"
+  }
+}

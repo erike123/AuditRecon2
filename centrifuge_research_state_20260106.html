@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Centrifuge V3 Security Research State - January 2026</title>
+    <style>
+        :root {
+            --bg-primary: #0d1117;
+            --bg-secondary: #161b22;
+            --bg-tertiary: #21262d;
+            --text-primary: #e6edf3;
+            --text-secondary: #8b949e;
+            --accent-red: #f85149;
+            --accent-green: #3fb950;
+            --accent-yellow: #d29922;
+            --accent-blue: #58a6ff;
+            --accent-purple: #a371f7;
+            --border-color: #30363d;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: var(--accent-blue);
+            border-bottom: 3px solid var(--accent-blue);
+            padding-bottom: 15px;
+            margin-bottom: 30px;
+            font-size: 2.2em;
+        }
+
+        h2 {
+            color: var(--accent-purple);
+            margin: 30px 0 20px 0;
+            padding: 10px 0;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        h3 {
+            color: var(--accent-yellow);
+            margin: 20px 0 15px 0;
+        }
+
+        h4 {
+            color: var(--text-primary);
+            margin: 15px 0 10px 0;
+        }
+
+        .section {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 25px;
+            margin-bottom: 25px;
+        }
+
+        .false-positive {
+            border-left: 4px solid var(--accent-red);
+            background: rgba(248, 81, 73, 0.1);
+        }
+
+        .valid-finding {
+            border-left: 4px solid var(--accent-green);
+            background: rgba(63, 185, 80, 0.1);
+        }
+
+        .investigate {
+            border-left: 4px solid var(--accent-yellow);
+            background: rgba(210, 153, 34, 0.1);
+        }
+
+        .info-box {
+            border-left: 4px solid var(--accent-blue);
+            background: rgba(88, 166, 255, 0.1);
+        }
+
+        .code-block {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 15px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            overflow-x: auto;
+            margin: 15px 0;
+            white-space: pre-wrap;
+        }
+
+        .status-tag {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-right: 8px;
+        }
+
+        .tag-invalid { background: var(--accent-red); color: white; }
+        .tag-valid { background: var(--accent-green); color: white; }
+        .tag-investigate { background: var(--accent-yellow); color: black; }
+        .tag-info { background: var(--accent-blue); color: white; }
+        .tag-outofscope { background: var(--text-secondary); color: white; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+
+        th, td {
+            border: 1px solid var(--border-color);
+            padding: 12px;
+            text-align: left;
+        }
+
+        th {
+            background: var(--bg-tertiary);
+            color: var(--accent-blue);
+        }
+
+        tr:nth-child(even) {
+            background: var(--bg-tertiary);
+        }
+
+        .finding-card {
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 20px;
+            margin: 15px 0;
+        }
+
+        .finding-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .attack-flow {
+            background: var(--bg-primary);
+            border: 2px solid var(--border-color);
+            border-radius: 8px;
+            padding: 20px;
+            margin: 15px 0;
+            font-family: 'Consolas', monospace;
+            font-size: 12px;
+        }
+
+        a {
+            color: var(--accent-blue);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        ul, ol {
+            margin: 10px 0 10px 25px;
+        }
+
+        li {
+            margin: 8px 0;
+        }
+
+        .toc {
+            background: var(--bg-tertiary);
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .toc ul {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        .toc li {
+            margin: 8px 0;
+        }
+
+        .toc a {
+            color: var(--text-primary);
+        }
+
+        .highlight-red { color: var(--accent-red); font-weight: bold; }
+        .highlight-green { color: var(--accent-green); font-weight: bold; }
+        .highlight-yellow { color: var(--accent-yellow); font-weight: bold; }
+        .highlight-blue { color: var(--accent-blue); font-weight: bold; }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin: 20px 0;
+        }
+
+        .summary-card {
+            background: var(--bg-tertiary);
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .summary-card h3 {
+            margin-bottom: 10px;
+        }
+
+        .big-number {
+            font-size: 3em;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Centrifuge V3 Security Research State</h1>
+        <p style="color: var(--text-secondary); margin-bottom: 20px;">
+            <strong>Date:</strong> January 6, 2026 |
+            <strong>Researcher:</strong> Erik |
+            <strong>Program:</strong> Cantina Bug Bounty (Max: $250,000)
+        </p>
+
+        <!-- TABLE OF CONTENTS -->
+        <div class="toc">
+            <h3>Table of Contents</h3>
+            <ul>
+                <li><a href="#executive-summary">1. Executive Summary</a></li>
+                <li><a href="#scope">2. Scope Definition</a></li>
+                <li><a href="#original-finding">3. Original Finding #99 (Rejected)</a></li>
+                <li><a href="#false-positives">4. False Positive Findings (Investigated & Invalidated)</a></li>
+                <li><a href="#technical-learnings">5. Key Technical Learnings</a></li>
+                <li><a href="#remaining-vectors">6. Remaining Attack Vectors to Investigate</a></li>
+                <li><a href="#recommendations">7. Recommended Next Steps</a></li>
+                <li><a href="#resources">8. Resources & References</a></li>
+            </ul>
+        </div>
+
+        <!-- EXECUTIVE SUMMARY -->
+        <div class="section" id="executive-summary">
+            <h2>1. Executive Summary</h2>
+
+            <div class="summary-grid">
+                <div class="summary-card">
+                    <h3>Findings Investigated</h3>
+                    <div class="big-number highlight-blue">4</div>
+                </div>
+                <div class="summary-card">
+                    <h3>False Positives</h3>
+                    <div class="big-number highlight-red">4</div>
+                </div>
+                <div class="summary-card">
+                    <h3>Valid Findings</h3>
+                    <div class="big-number highlight-yellow">0*</div>
+                    <p style="font-size: 12px; color: var(--text-secondary);">*Original #99 valid but rejected as trusted-role</p>
+                </div>
+                <div class="summary-card">
+                    <h3>Hours Invested</h3>
+                    <div class="big-number highlight-green">~8</div>
+                </div>
+            </div>
+
+            <div class="finding-card">
+                <h4>Research Goal</h4>
+                <p>Find an <strong>external attack path</strong> (no trusted role compromise) to trigger the unbounded fulfillment vulnerability in <code>AsyncRequestManager.fulfillDepositRequest()</code>, bypassing the "trusted role dependent" rejection of Finding #99.</p>
+
+                <h4 style="margin-top: 20px;">Current Status</h4>
+                <p class="highlight-red">All investigated bypass vectors have been invalidated.</p>
+                <p>The original vulnerability exists but requires trusted role (adapter/gateway) compromise, which is explicitly capped at Medium severity in the bounty program.</p>
+            </div>
+        </div>
+
+        <!-- SCOPE DEFINITION -->
+        <div class="section" id="scope">
+            <h2>2. Scope Definition</h2>
+
+            <h3>In Scope (src/ contracts only)</h3>
+            <div class="code-block">
+*Hub*, *Spoke*, *AsyncRequestManager*, *AsyncVault*, *SyncDepositVault*
+*BatchRequestManager*, *Gateway*, *AxelarAdapter*, *WormholeAdapter*
+*LayerZeroAdapter*, *ShareClassManager*, *BalanceSheet*, *PoolEscrow*
+*ProtocolGuardian*, *OpsGuardian*, *Root*, *VaultRouter*, *MultiAdapter*</div>
+
+            <h3>Out of Scope</h3>
+            <div class="code-block">
+*Test*, *Mock*, *Script*   <-- ALL deployment scripts are OUT OF SCOPE
+script/CommonDeployer.s.sol
+script/AdaptersDeployer.s.sol
+script/WireAdapters.s.sol
+script/deploy/*.py</div>
+
+            <h3>Trusted Roles (Findings capped at Medium)</h3>
+            <table>
+                <tr>
+                    <th>Role</th>
+                    <th>Description</th>
+                </tr>
+                <tr>
+                    <td>hub_manager</td>
+                    <td>Manages hub operations</td>
+                </tr>
+                <tr>
+                    <td>pool_manager</td>
+                    <td>Manages individual pools</td>
+                </tr>
+                <tr>
+                    <td>guardian</td>
+                    <td>Emergency controls, adapter wiring</td>
+                </tr>
+                <tr>
+                    <td>admin</td>
+                    <td>Administrative functions</td>
+                </tr>
+                <tr>
+                    <td>bridge_adapter</td>
+                    <td>Cross-chain message handling</td>
+                </tr>
+            </table>
+
+            <div class="finding-card info-box">
+                <h4>Key Implication</h4>
+                <p>Any finding that requires compromising a trusted role (guardian, adapter, pool_manager) is automatically capped at <strong>Medium severity</strong>, regardless of impact. To achieve Critical/High, the attack must be executable by an <strong>external attacker with no special privileges</strong>.</p>
+            </div>
+        </div>
+
+        <!-- ORIGINAL FINDING #99 -->
+        <div class="section" id="original-finding">
+            <h2>3. Original Finding #99 (Rejected)</h2>
+
+            <div class="finding-card valid-finding">
+                <div class="finding-header">
+                    <h3>Unbounded Fulfillment in fulfillDepositRequest()</h3>
+                    <span class="status-tag tag-valid">CODE VALID</span>
+                    <span class="status-tag tag-outofscope">REJECTED: Trusted Role</span>
+                </div>
+
+                <h4>Vulnerable Code</h4>
+                <p><code>src/vaults/AsyncRequestManager.sol:299-323</code></p>
+                <div class="code-block">
+function fulfillDepositRequest(
+    uint128 fulfillmentId,
+    uint128 fulfilledAssets,   // <-- NO BOUNDS CHECK
+    uint128 fulfilledShares,   // <-- NO BOUNDS CHECK
+    uint128 cancelledAssets
+) external auth {
+    RequestState storage state = requestState[owner][controller];
+
+    require(state.pendingDepositRequest != 0, NoPendingRequest());
+
+    state.maxMint = state.maxMint + fulfilledShares;  // <-- UNBOUNDED ADDITION
+
+    // VULNERABLE: Silent truncation to zero instead of revert
+    state.pendingDepositRequest = state.pendingDepositRequest > fulfilledAssets + cancelledAssets
+        ? state.pendingDepositRequest - fulfilledAssets - cancelledAssets
+        : 0;  // <-- SILENT TRUNCATION BUG
+}</div>
+
+                <h4>The Vulnerability</h4>
+                <ul>
+                    <li><strong>No validation:</strong> <code>fulfilledAssets + cancelledAssets <= pendingDepositRequest</code></li>
+                    <li><strong>Silent truncation:</strong> Uses <code>: 0</code> instead of reverting on underflow</li>
+                    <li><strong>Impact:</strong> Attacker can mint unlimited shares with minimal deposit</li>
+                </ul>
+
+                <h4>Why It Was Rejected</h4>
+                <p>The function has <code>auth</code> modifier - only trusted adapters (via Gateway) can call it. Compromising an adapter is "trusted role abuse" = Medium severity cap.</p>
+
+                <h4>Attack Chain (Requires Trusted Role)</h4>
+                <div class="attack-flow">
+Attacker (EOA)
+    |
+    v
+[REQUIRES TRUSTED ROLE] Compromised Adapter
+    |
+    v
+MultiAdapter.handle() --> Gateway.handle() --> AsyncRequestManager.fulfillDepositRequest()
+    |
+    v
+Pass inflated fulfilledShares (e.g., 1,000,000 shares for 1 wei deposit)
+    |
+    v
+state.maxMint += 1,000,000 (no bounds check)
+    |
+    v
+Attacker calls claim() --> receives 1,000,000 shares
+    |
+    v
+Protocol drained</div>
+            </div>
+        </div>
+
+        <!-- FALSE POSITIVE FINDINGS -->
+        <div class="section false-positive" id="false-positives">
+            <h2>4. False Positive Findings (Investigated & Invalidated)</h2>
+
+            <!-- FALSE POSITIVE 1 -->
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>FP-1: CREATE3 Front-Run Adapter Hijacking</h3>
+                    <span class="status-tag tag-invalid">INVALID</span>
+                    <span class="status-tag tag-outofscope">OUT OF SCOPE</span>
+                </div>
+
+                <h4>Hypothesis</h4>
+                <p>Attacker front-runs adapter deployment, deploys malicious contract at predicted CREATE3 address, legitimate script registers attacker's address.</p>
+
+                <h4>Code Investigated</h4>
+                <ul>
+                    <li><code>script/CommonDeployer.s.sol:123-128</code> - Salt generation (no msg.sender)</li>
+                    <li><code>script/AdaptersDeployer.s.sol:81-96</code> - Adapter deployment</li>
+                    <li><code>script/WireAdapters.s.sol</code> - Adapter wiring</li>
+                </ul>
+
+                <h4>Why It's Invalid</h4>
+                <table>
+                    <tr>
+                        <th>Reason</th>
+                        <th>Explanation</th>
+                    </tr>
+                    <tr>
+                        <td><span class="highlight-red">1. Scripts are OUT OF SCOPE</span></td>
+                        <td>All <code>script/</code> files are explicitly excluded from bounty</td>
+                    </tr>
+                    <tr>
+                        <td><span class="highlight-red">2. EIP-684 prevents overwrite</span></td>
+                        <td>If attacker deploys first, legitimate CREATE3 <strong>reverts</strong> (doesn't succeed with attacker's address)</td>
+                    </tr>
+                    <tr>
+                        <td><span class="highlight-red">3. Atomic deployment</span></td>
+                        <td><code>create3()</code> + <code>register()</code> are in same transaction - if CREATE3 fails, register never executes</td>
+                    </tr>
+                </table>
+
+                <h4>EIP-684 Proof</h4>
+                <div class="code-block">
+// EVM Rule (EIP-684):
+// If CREATE targets address with nonzero nonce OR nonempty code:
+//   --> CREATE returns 0x0 (fails)
+//   --> Does NOT overwrite existing contract
+
+// CreateX.sol behavior:
+function _requireSuccessfulContractCreation(bool success, address newContract) {
+    if (!success || newContract.code.length == 0) {
+        revert FailedContractCreation();  // <-- REVERTS if address occupied
+    }
+}</div>
+
+                <h4>Actual Attack Capability</h4>
+                <p><span class="highlight-yellow">DoS only</span> - Attacker can block deployment (force redeployment with different VERSION), but <strong>cannot</strong> get their contract registered.</p>
+            </div>
+
+            <!-- FALSE POSITIVE 2 -->
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>FP-2: AxelarAdapter Encoding Mismatch</h3>
+                    <span class="status-tag tag-invalid">INVALID</span>
+                </div>
+
+                <h4>Hypothesis</h4>
+                <p>Mismatch between how Centrifuge encodes adapter addresses (lowercase vs checksummed) and how Axelar validates them, allowing attacker to bypass source validation.</p>
+
+                <h4>Code Investigated</h4>
+                <ul>
+                    <li><code>src/common/adapters/AxelarAdapter.sol</code> - Uses <code>toAxelarString()</code></li>
+                    <li>Axelar SDK <code>AddressString.sol</code> - Uses lowercase hex</li>
+                    <li>Foundry <code>vm.toString()</code> - Uses lowercase</li>
+                </ul>
+
+                <h4>Why It's Invalid</h4>
+                <div class="code-block">
+// Centrifuge (wire script):
+vm.toString(vm.parseJsonAddress(...))  // Returns LOWERCASE: "0xabcdef..."
+
+// Axelar SDK (AddressString.sol):
+bytes memory characters = '0123456789abcdef';  // LOWERCASE
+
+// AxelarAdapter validation:
+keccak256("0xabcdef...") == keccak256("0xabcdef...")  // MATCH!
+
+// CONCLUSION: Both use lowercase - NO MISMATCH</div>
+            </div>
+
+            <!-- FALSE POSITIVE 3 -->
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>FP-3: Cross-Chain Trust Before Deployment</h3>
+                    <span class="status-tag tag-invalid">INVALID</span>
+                    <span class="status-tag tag-outofscope">OUT OF SCOPE</span>
+                </div>
+
+                <h4>Hypothesis</h4>
+                <p>Chain A wires trust to Chain B's predicted address before Chain B deploys. Attacker deploys at that address on Chain B first.</p>
+
+                <h4>Why It's Invalid</h4>
+                <ol>
+                    <li><strong>Scripts are out of scope</strong></li>
+                    <li><strong>Sequential deployment:</strong> <code>release.py</code> deploys each network fully before wiring</li>
+                    <li><strong>JSON dependency:</strong> WireAdapters reads from JSON which only exists after successful deployment</li>
+                </ol>
+
+                <div class="code-block">
+// release.py deployment order (per network):
+Step 1: Deploy protocol contracts (creates JSON)
+Step 2: Verify contracts
+Step 3: Wire adapters (reads JSON from Step 1)
+Step 4: Deploy test data
+
+// Wire only happens AFTER deploy succeeds
+// No pre-registration vulnerability</div>
+            </div>
+
+            <!-- FALSE POSITIVE 4 -->
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>FP-4: MultiAdapter DoS via Unbounded Loop</h3>
+                    <span class="status-tag tag-invalid">INVALID</span>
+                </div>
+
+                <h4>Hypothesis</h4>
+                <p>Attacker spams adapter votes to exhaust gas and block legitimate cross-chain messages.</p>
+
+                <h4>Why It's Invalid</h4>
+                <ul>
+                    <li>Adapters are limited to 8 max per chain (hardcoded)</li>
+                    <li>Only registered adapters can vote</li>
+                    <li>Registration requires Guardian (trusted role)</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- TECHNICAL LEARNINGS -->
+        <div class="section info-box" id="technical-learnings">
+            <h2>5. Key Technical Learnings</h2>
+
+            <h3>5.1 CREATE3 Address Determination</h3>
+            <div class="code-block">
+// CREATE3 address is determined by:
+address = f(CreateX_factory_address, keccak256(deployer, salt))
+
+// Centrifuge's CommonDeployer (OUT OF SCOPE):
+salt = keccak256(contractName, version)  // NO msg.sender prefix!
+
+// Centrifuge's CoreDeployer (OUT OF SCOPE):
+salt = bytes20(msg.sender) + 0x0 + bytes11(hash)  // HAS msg.sender prefix
+
+// Key insight: CommonDeployer is "vulnerable" but scripts are out of scope</div>
+
+            <h3>5.2 EIP-684: Contract Creation Collision</h3>
+            <div class="code-block">
+// EVM enforces since Constantinople:
+// CREATE/CREATE2 to address with existing code --> FAILS (returns 0)
+// This PREVENTS front-run attacks from succeeding
+
+// Attacker front-runs: deploys at 0xABCD
+// Legitimate tx: tries CREATE3 to 0xABCD
+// Result: CREATE returns 0, tx reverts
+// Attacker's contract is NOT registered anywhere</div>
+
+            <h3>5.3 Centrifuge Auth Model</h3>
+            <div class="code-block">
+// Auth.sol ward system:
+mapping(address => uint256) public wards;
+modifier auth { require(wards[msg.sender] == 1); _; }
+
+// Trust chain for cross-chain messages:
+External EOA --> Axelar Relayer --> AxelarAdapter.execute()
+    --> MultiAdapter.handle() [checks adapter registration]
+    --> Gateway.handle() [auth check]
+    --> AsyncRequestManager.fulfillDepositRequest() [auth check]
+
+// Every step requires prior authorization
+// No external path to fulfillDepositRequest()</div>
+
+            <h3>5.4 Silent Truncation Pattern</h3>
+            <div class="code-block">
+// VULNERABLE pattern (exists in code):
+result = a > b ? a - b : 0;  // Silent truncation to 0
+
+// SAFE pattern (should be used):
+require(a >= b, "Underflow");
+result = a - b;
+
+// This pattern exists at AsyncRequestManager.sol:319-321
+// But exploitation requires trusted role access</div>
+        </div>
+
+        <!-- REMAINING VECTORS -->
+        <div class="section investigate" id="remaining-vectors">
+            <h2>6. Remaining Attack Vectors to Investigate</h2>
+
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>Vector 1: BatchRequestManager Reentrancy</h3>
+                    <span class="status-tag tag-investigate">HIGH PRIORITY</span>
+                </div>
+                <p><strong>Why investigate:</strong> New WithBatch callback system - highest priority per bounty notes</p>
+                <p><strong>Target files:</strong></p>
+                <ul>
+                    <li><code>src/vaults/BatchRequestManager.sol</code></li>
+                    <li><code>src/vaults/VaultRouter.sol</code></li>
+                </ul>
+                <p><strong>Look for:</strong> Reentrancy in batch callbacks, state inconsistency between batch operations</p>
+            </div>
+
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>Vector 2: Cross-Chain Token Loss</h3>
+                    <span class="status-tag tag-investigate">HIGH PRIORITY</span>
+                </div>
+                <p><strong>Why investigate:</strong> Explicitly mentioned as in-scope for Critical severity</p>
+                <p><strong>Target files:</strong></p>
+                <ul>
+                    <li><code>src/common/Gateway.sol</code></li>
+                    <li><code>src/common/adapters/AxelarAdapter.sol</code></li>
+                    <li><code>src/common/adapters/WormholeAdapter.sol</code></li>
+                </ul>
+                <p><strong>Look for:</strong> Tokens stuck in escrow, failed message recovery, burn without mint</p>
+            </div>
+
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>Vector 3: Share Transfer Edge Cases</h3>
+                    <span class="status-tag tag-investigate">MEDIUM PRIORITY</span>
+                </div>
+                <p><strong>Why investigate:</strong> Recent underflow fix (commit 27ebe5c8) - similar patterns may exist</p>
+                <p><strong>Target files:</strong></p>
+                <ul>
+                    <li><code>src/hub/ShareClassManager.sol</code></li>
+                    <li><code>src/spoke/BalanceSheet.sol</code></li>
+                </ul>
+                <p><strong>Look for:</strong> Underflow/overflow in share calculations, rounding errors</p>
+            </div>
+
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>Vector 4: Access Control After Auth Removal</h3>
+                    <span class="status-tag tag-investigate">MEDIUM PRIORITY</span>
+                </div>
+                <p><strong>Why investigate:</strong> Auth was removed from some contracts - verify no gaps</p>
+                <p><strong>Target files:</strong></p>
+                <ul>
+                    <li><code>src/managers/NAVManager.sol</code></li>
+                    <li><code>src/managers/SimplePriceManager.sol</code></li>
+                    <li><code>src/vaults/BatchRequestManager.sol</code></li>
+                </ul>
+                <p><strong>Look for:</strong> Functions that should be protected but aren't</p>
+            </div>
+
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>Vector 5: ERC-7540/ERC-4626 Edge Cases</h3>
+                    <span class="status-tag tag-investigate">MEDIUM PRIORITY</span>
+                </div>
+                <p><strong>Why investigate:</strong> Complex async vault standards with many edge cases</p>
+                <p><strong>Target files:</strong></p>
+                <ul>
+                    <li><code>src/vaults/AsyncVault.sol</code></li>
+                    <li><code>src/vaults/SyncDepositVault.sol</code></li>
+                </ul>
+                <p><strong>Look for:</strong> Preview vs actual amount mismatches, share inflation via donation</p>
+            </div>
+
+            <div class="finding-card">
+                <div class="finding-header">
+                    <h3>Vector 6: Message Replay/Ordering</h3>
+                    <span class="status-tag tag-investigate">LOW-MEDIUM PRIORITY</span>
+                </div>
+                <p><strong>Why investigate:</strong> Cross-chain timing explicitly mentioned (token loss variant is in scope)</p>
+                <p><strong>Target files:</strong></p>
+                <ul>
+                    <li><code>src/common/adapters/MultiAdapter.sol</code></li>
+                    <li><code>src/common/Gateway.sol</code></li>
+                </ul>
+                <p><strong>Look for:</strong> Message replay, out-of-order execution causing loss</p>
+            </div>
+        </div>
+
+        <!-- RECOMMENDATIONS -->
+        <div class="section" id="recommendations">
+            <h2>7. Recommended Next Steps</h2>
+
+            <h3>Immediate Actions</h3>
+            <ol>
+                <li><strong>Pivot away from CREATE3/deployment attacks</strong> - Out of scope and technically invalid</li>
+                <li><strong>Focus on in-scope src/ contracts</strong> - Only Solidity contracts matter</li>
+                <li><strong>Prioritize BatchRequestManager</strong> - New code, callback reentrancy potential</li>
+            </ol>
+
+            <h3>Research Strategy</h3>
+            <div class="code-block">
+PRIORITY ORDER:
+1. BatchRequestManager + VaultRouter (reentrancy in callbacks)
+2. Cross-chain token loss scenarios (Gateway, Adapters)
+3. ShareClassManager edge cases (recent fix = similar bugs likely)
+4. AsyncVault/SyncDepositVault (ERC-7540 complexity)
+5. NAVManager/SimplePriceManager (auth removal audit)
+
+SKIP:
+- Deployment scripts (out of scope)
+- Trusted role abuse (Medium cap)
+- Known issues (griefing, timing, gas estimation)</div>
+
+            <h3>Tools to Use</h3>
+            <ul>
+                <li><strong>Slither:</strong> Run on src/ for automated vulnerability detection</li>
+                <li><strong>Foundry fuzzing:</strong> Focus on BatchRequestManager.sol</li>
+                <li><strong>Manual review:</strong> Trace all external entry points</li>
+                <li><strong>Diff analysis:</strong> Compare recent commits for regression patterns</li>
+            </ul>
+
+            <h3>Key Questions to Answer</h3>
+            <ol>
+                <li>Can BatchRequestManager callbacks be reentered?</li>
+                <li>Can tokens be permanently stuck in cross-chain transit?</li>
+                <li>Are there other silent truncation patterns like the one in fulfillDepositRequest?</li>
+                <li>What functions lost auth protection and are they safe?</li>
+            </ol>
+        </div>
+
+        <!-- RESOURCES -->
+        <div class="section" id="resources">
+            <h2>8. Resources & References</h2>
+
+            <h3>Bounty Information</h3>
+            <table>
+                <tr><th>Platform</th><td>Cantina</td></tr>
+                <tr><th>Max Reward</th><td>$250,000 (Critical)</td></tr>
+                <tr><th>High Reward</th><td>$50,000</td></tr>
+                <tr><th>Medium Reward</th><td>$5,000</td></tr>
+                <tr><th>Submissions</th><td>110+ (as of research date)</td></tr>
+                <tr><th>URL</th><td><a href="https://cantina.xyz/bounties/6cc9d51a-ac1e-4385-a88a-a3924e40c00e">Cantina Bounty Page</a></td></tr>
+            </table>
+
+            <h3>Key Files to Review</h3>
+            <div class="code-block">
+HIGH PRIORITY:
+src/vaults/BatchRequestManager.sol
+src/vaults/VaultRouter.sol
+src/vaults/AsyncRequestManager.sol
+src/common/Gateway.sol
+src/common/adapters/MultiAdapter.sol
+
+MEDIUM PRIORITY:
+src/hub/ShareClassManager.sol
+src/vaults/AsyncVault.sol
+src/spoke/BalanceSheet.sol
+src/managers/NAVManager.sol</div>
+
+            <h3>External References</h3>
+            <ul>
+                <li><a href="https://eips.ethereum.org/EIPS/eip-684">EIP-684: Contract Creation Collision</a></li>
+                <li><a href="https://eips.ethereum.org/EIPS/eip-7540">EIP-7540: Asynchronous ERC-4626 Tokenized Vaults</a></li>
+                <li><a href="https://github.com/centrifuge/protocol">Centrifuge Protocol GitHub</a></li>
+                <li><a href="https://v3-1.documentation-569.pages.dev/developer/protocol/security/">Centrifuge Security Docs</a></li>
+            </ul>
+
+            <h3>Previous Audits Reviewed</h3>
+            <ul>
+                <li>2023-09-Code4rena.md - 12-15 term matches on adapter/fulfillment issues</li>
+                <li>18 total audit reports in docs/audits/</li>
+            </ul>
+        </div>
+
+        <!-- FOOTER -->
+        <div style="text-align: center; margin-top: 40px; padding: 20px; color: var(--text-secondary); border-top: 1px solid var(--border-color);">
+            <p>Generated by AuditRecon Security Research Tool</p>
+            <p>Research State Export - January 6, 2026</p>
+            <p style="margin-top: 10px; font-size: 12px;">
+                This document summarizes security research progress and should not be shared publicly until findings are responsibly disclosed.
+            </p>
+        </div>
+    </div>
+</body>
+</html>
