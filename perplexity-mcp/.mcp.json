@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "perplexity": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["./perplexity-mcp/index.js"],
+      "env": {
+        "PERPLEXITY_API_KEY": "pplx-YOUR_KEY_HERE"
+      }
+    }
+  }
+}
