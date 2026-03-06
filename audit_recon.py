@@ -41,7 +41,9 @@ from modules.finding_validator import FindingValidator
 from modules.report_generator import ReportGenerator
 from modules.post_freeze_analyzer import PostFreezeAnalyzer
 
-VERSION = "1.1.0"
+from known_issues_db import KnownIssuesDB
+
+VERSION = "1.2.0"
 BANNER = f"""
 ╔═══════════════════════════════════════════════════════════════╗
 ║                                                               ║
@@ -60,7 +62,7 @@ BANNER = f"""
 ║    ╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═══╝                ║
 ║                                                               ║
 ║         Bug Bounty Research & Validation Tool v{VERSION}         ║
-║             NEW: Post-Freeze Duplicate Detection              ║
+║          NEW: Known Issues KB + Escalation Engine             ║
 ║                                                               ║
 ╚═══════════════════════════════════════════════════════════════╝
 """
@@ -73,6 +75,7 @@ class AuditRecon:
         self.config_dir = config_dir or SCRIPT_DIR / "configs"
         self.reports_dir = SCRIPT_DIR / "reports"
         self.config_manager = ConfigManager(self.config_dir)
+        self.kb = KnownIssuesDB(SCRIPT_DIR / "known_issues")
 
     def init_program(self, program_name: str, interactive: bool = True) -> Dict:
         """Initialize a new bug bounty program configuration."""
@@ -160,12 +163,13 @@ class AuditRecon:
             "timestamp": datetime.now().isoformat(),
             "git_analysis": None,
             "threat_model": None,
-            "scope_analysis": None
+            "scope_analysis": None,
+            "kb_matches": None
         }
 
         # Git analysis
         if config.get("source_path"):
-            print("\n[1/3] Running Git analysis...")
+            print("\n[1/4] Running Git analysis...")
             git_analyzer = GitAnalyzer(config["source_path"])
             results["git_analysis"] = git_analyzer.analyze(
                 since_commit=config.get("frozen_commit")
@@ -173,15 +177,25 @@ class AuditRecon:
 
         # Threat model generation
         if full and config.get("source_path"):
-            print("\n[2/3] Generating threat model...")
+            print("\n[2/4] Generating threat model...")
             threat_analyzer = ThreatAnalyzer(config["source_path"])
             results["threat_model"] = threat_analyzer.analyze()
 
             # Save threat model
             config["threat_model"] = results["threat_model"]
 
+        # Known Issues KB scan
+        if config.get("source_path"):
+            print("\n[3/4] Scanning against Known Issues KB...")
+            kb_count = self.kb.load()
+            print(f"  Loaded {kb_count} known issue patterns")
+            kb_matches = self.kb.scan_codebase(Path(config["source_path"]))
+            results["kb_matches"] = kb_matches
+            if kb_matches:
+                print(f"  Found {len(kb_matches)} potential matches!")
+
         # Scope analysis
-        print("\n[3/3] Analyzing scope compliance...")
+        print("\n[4/4] Analyzing scope compliance...")
         scope_checker = ScopeChecker(config["scope"])
         results["scope_analysis"] = scope_checker.get_summary()
 
@@ -334,6 +348,18 @@ class AuditRecon:
             print(f"  - Critical: {tm.get('critical_count', 0)}")
             print(f"  - High: {tm.get('high_count', 0)}")
 
+        if results.get("kb_matches"):
+            kb = results["kb_matches"]
+            print(f"\nKnown Issues KB:")
+            print(f"  - Patterns matched: {len(kb)}")
+            for match in kb[:5]:
+                conf = match.get("max_confidence", 0)
+                files = len(match.get("files", []))
+                print(f"  - [{match['severity']}] {match['title']}")
+                print(f"    Confidence: {conf}% | Files: {files}")
+                if match.get("escalation_hints"):
+                    print(f"    Escalation: {match['escalation_hints'][0]}")
+
         if results.get("scope_analysis"):
             scope = results["scope_analysis"]
             print(f"\nScope Analysis:")
@@ -469,6 +495,27 @@ Examples:
                               choices=["full", "threats", "scope"],
                               help="Report type")
 
+    # KB commands
+    kb_parser = subparsers.add_parser("kb", help="Known Issues knowledge base")
+    kb_sub = kb_parser.add_subparsers(dest="kb_command", help="KB sub-commands")
+
+    kb_list_parser = kb_sub.add_parser("list", help="List all known issues")
+
+    kb_search_parser = kb_sub.add_parser("search", help="Search KB by keywords")
+    kb_search_parser.add_argument("query", help="Search query")
+
+    kb_scan_parser = kb_sub.add_parser("scan", help="Scan codebase against KB")
+    kb_scan_parser.add_argument("path", help="Path to Solidity source code")
+
+    kb_escalate_parser = kb_sub.add_parser("escalate", help="Get escalation strategy")
+    kb_escalate_parser.add_argument("finding_id", help="Finding ID (e.g. SYM-001)")
+
+    kb_match_parser = kb_sub.add_parser("match", help="Match a finding description against KB")
+    kb_match_parser.add_argument("--finding", "-f", required=True, help="Finding description")
+    kb_match_parser.add_argument("--contract", "-c", help="Target contract")
+
+    kb_stats_parser = kb_sub.add_parser("stats", help="KB statistics")
+
     # List command
     subparsers.add_parser("list", help="List configured programs")
 
@@ -508,6 +555,9 @@ Examples:
     elif args.command == "report":
         recon.generate_report(args.program, args.type)
 
+    elif args.command == "kb":
+        run_kb_command(recon, args)
+
     elif args.command == "list":
         recon.list_programs()
 
@@ -518,19 +568,141 @@ Examples:
         parser.print_help()
 
 
+def run_kb_command(recon: AuditRecon, args):
+    """Handle KB sub-commands."""
+    kb = recon.kb
+    kb.load()
+
+    if args.kb_command == "list":
+        findings = kb.list_findings()
+        print(f"\n=== Known Issues KB ({len(findings)} entries) ===\n")
+        for f in findings:
+            audits = f"| {f['prior_audits']} prior audits" if f['prior_audits'] else ""
+            print(f"  [{f['severity']:12s}] {f['id']:10s} {f['title'][:60]}")
+            print(f"               Category: {f['category']} | Protocol: {f['protocol']} {audits}")
+
+    elif args.kb_command == "search":
+        results = kb.search(args.query)
+        print(f"\n=== KB Search: '{args.query}' ({len(results)} results) ===\n")
+        for finding, score in results:
+            print(f"  [{score:.0%}] {finding['id']} — {finding['title'][:65]}")
+            print(f"         Severity: {finding['severity']} | Category: {finding['category']}")
+            if finding.get("prior_audits"):
+                auditors = [a["auditor"] for a in finding["prior_audits"]]
+                print(f"         Prior audits: {', '.join(auditors)}")
+            print()
+
+    elif args.kb_command == "scan":
+        source = Path(args.path)
+        if not source.exists():
+            print(f"[-] Path not found: {args.path}")
+            return
+        print(f"\n[*] Scanning {source} against Known Issues KB...")
+        matches = kb.scan_codebase(source)
+        if not matches:
+            print("[*] No known issue patterns matched.")
+            return
+        print(f"\n=== KB Scan Results ({len(matches)} matches) ===\n")
+        for m in matches:
+            print(f"  [{m['severity']}] {m['finding_id']} — {m['title']}")
+            print(f"  Max confidence: {m['max_confidence']}% | Signature hits: {m['total_signature_hits']}")
+            print(f"  Files ({len(m['files'])}):")
+            for f in m["files"][:3]:
+                sigs = ", ".join(f["matched_signatures"][:4])
+                print(f"    {Path(f['path']).name} ({f['confidence']}%) — {sigs}")
+            if m.get("escalation_hints"):
+                print(f"  Escalation hints:")
+                for hint in m["escalation_hints"][:3]:
+                    print(f"    -> {hint}")
+            print()
+
+    elif args.kb_command == "escalate":
+        esc = kb.get_escalation(args.finding_id)
+        if not esc:
+            print(f"[-] Finding {args.finding_id} not found in KB.")
+            return
+        print(f"\n=== Escalation Strategy: {esc['finding_id']} ===")
+        print(f"Title: {esc['title']}")
+        print(f"Severity: {esc['severity']}")
+        if esc.get("attack_flow"):
+            print(f"\nAttack Flow:")
+            for step in esc["attack_flow"]:
+                print(f"  {step}")
+        if esc.get("validation_guards_bypassed"):
+            print(f"\nGuards Bypassed:")
+            for g in esc["validation_guards_bypassed"]:
+                print(f"  - {g}")
+        strategy = esc.get("escalation_strategy", {})
+        if strategy.get("check_list"):
+            print(f"\nEscalation Checklist:")
+            for item in strategy["check_list"]:
+                print(f"  [ ] {item}")
+        if strategy.get("escalation_from_low_to_medium"):
+            print(f"\nLOW -> MEDIUM: {strategy['escalation_from_low_to_medium']}")
+        if strategy.get("escalation_from_medium_to_high"):
+            print(f"MEDIUM -> HIGH: {strategy['escalation_from_medium_to_high']}")
+        if esc.get("prior_audits"):
+            print(f"\nPrior Audit Confirmations:")
+            for a in esc["prior_audits"]:
+                print(f"  - {a['auditor']} {a['finding_id']}: {a['title']} [{a['status']}]")
+        if esc.get("impact"):
+            print(f"\nImpact:")
+            for k, v in esc["impact"].items():
+                print(f"  {k}: {v}")
+
+    elif args.kb_command == "match":
+        matches = kb.match_finding(args.finding, contract=getattr(args, "contract", None))
+        if not matches:
+            print("[*] No known issue patterns matched your finding description.")
+            return
+        print(f"\n=== KB Match Results ({len(matches)} matches) ===\n")
+        for m in matches:
+            print(f"  [{m['severity']}] {m['finding_id']} — {m['title']}")
+            print(f"  Score: {m['score']} | Matched on: {', '.join(m['matched_on'][:3])}")
+            if m.get("escalation_checklist"):
+                print(f"  Next steps:")
+                for step in m["escalation_checklist"][:3]:
+                    print(f"    -> {step}")
+            if m.get("prior_audits"):
+                for a in m["prior_audits"]:
+                    print(f"  Prior: {a['auditor']} {a['finding_id']} [{a['status']}]")
+            print()
+
+    elif args.kb_command == "stats":
+        s = kb.stats()
+        print(f"\n=== KB Statistics ===")
+        print(f"Total findings: {s['total_findings']}")
+        print(f"\nBy severity:")
+        for sev, count in s["by_severity"].items():
+            print(f"  {sev}: {count}")
+        print(f"\nBy category:")
+        for cat, count in s["by_category"].items():
+            print(f"  {cat}: {count}")
+        print(f"\nBy protocol:")
+        for proto, count in s["by_protocol"].items():
+            print(f"  {proto}: {count}")
+
+    else:
+        print("Usage: python audit_recon.py kb {list|search|scan|escalate|match|stats}")
+
+
 def run_interactive(recon: AuditRecon):
     """Run interactive menu mode."""
     while True:
         print("\n=== AuditRecon Menu ===")
         print("1. Initialize new program")
         print("2. Analyze program")
-        print("3. Check for post-freeze duplicates (NEW)")
+        print("3. Check for post-freeze duplicates")
         print("4. Validate finding")
         print("5. Generate report")
         print("6. List programs")
-        print("7. Exit")
+        print("7. KB: List known issues")
+        print("8. KB: Search known issues")
+        print("9. KB: Scan codebase against KB")
+        print("10. KB: Escalation strategy")
+        print("0. Exit")
 
-        choice = input("\nSelect option [1-7]: ").strip()
+        choice = input("\nSelect option [0-10]: ").strip()
 
         if choice == "1":
             name = input("Program name: ").strip()
@@ -568,6 +740,38 @@ def run_interactive(recon: AuditRecon):
             recon.list_programs()
 
         elif choice == "7":
+            recon.kb.load()
+            for f in recon.kb.list_findings():
+                print(f"  [{f['severity']:12s}] {f['id']:10s} {f['title'][:60]}")
+
+        elif choice == "8":
+            query = input("Search query: ").strip()
+            if query:
+                recon.kb.load()
+                for finding, score in recon.kb.search(query):
+                    print(f"  [{score:.0%}] {finding['id']} — {finding['title'][:65]}")
+
+        elif choice == "9":
+            path = input("Source code path: ").strip()
+            if path:
+                recon.kb.load()
+                matches = recon.kb.scan_codebase(Path(path))
+                for m in matches:
+                    print(f"  [{m['severity']}] {m['finding_id']} — {m['title']} ({m['max_confidence']}%)")
+
+        elif choice == "10":
+            fid = input("Finding ID (e.g. SYM-001): ").strip()
+            if fid:
+                recon.kb.load()
+                esc = recon.kb.get_escalation(fid)
+                if esc:
+                    print(f"\n{esc['title']}")
+                    for step in esc.get("attack_flow", []):
+                        print(f"  {step}")
+                else:
+                    print(f"  Not found: {fid}")
+
+        elif choice == "0":
             print("\nGoodbye!")
             break
 

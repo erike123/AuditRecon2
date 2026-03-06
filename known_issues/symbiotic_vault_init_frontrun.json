@@ -1,0 +1,100 @@
+{
+  "id": "SYM-001",
+  "title": "Vault Initialization Race Condition — Permissionless setDelegator/setSlasher",
+  "category": "frontrunning",
+  "subcategory": "initialization_frontrun",
+  "severity": "MEDIUM-HIGH",
+  "protocol": "symbiotic-core",
+  "version": "v1",
+  "status": "confirmed",
+
+  "pattern": {
+    "type": "permissionless_one_shot_setter",
+    "description": "External setter function guarded only by a one-shot boolean flag with no caller ACL. CREATE2 deterministic deployment makes the target address predictable, enabling frontrun.",
+    "code_signatures": [
+      "setDelegator",
+      "setSlasher",
+      "isDelegatorInitialized",
+      "isSlasherInitialized"
+    ],
+    "solidity_patterns": [
+      "function set.*external.*nonReentrant.*if.*Initialized.*revert",
+      "function set.*external.*{.*=\\s*true"
+    ],
+    "invariant_violated": "Setter functions with one-shot flags and no msg.sender ACL can be frontrun by anyone",
+    "generalizable_to": [
+      "Any protocol with multi-step initialization (create → set → set)",
+      "Any protocol using CREATE2 with predictable salt components",
+      "Any protocol with permissionless setters guarded only by isInitialized flags"
+    ]
+  },
+
+  "attack_flow": [
+    "1. Victim broadcasts VaultFactory.create(version, owner, params) — visible in mempool",
+    "2. Attacker computes vault address: CREATE2 salt = keccak256(totalEntities(), version, owner, data) — all public",
+    "3. Attacker deploys malicious slasher via SlasherFactory.create(type, encode(predictedVault, attackerParams))",
+    "4. Attacker calls vault.setSlasher(maliciousSlasher) before victim's setSlasher",
+    "5. isSlasherInitialized = true — permanently locked, victim cannot fix"
+  ],
+
+  "validation_guards_bypassed": [
+    "isEntity(slasher_): Attacker uses Factory.create() → slasher is in registry",
+    "slasher_.vault() == address(this): Attacker deploys with vault=predictedAddr before vault exists",
+    "isSlasherInitialized: First-caller-wins, attacker is faster"
+  ],
+
+  "impact": {
+    "griefing": "Vault permanently misconfigured — legitimate slashing blocked",
+    "active_exploit": "If operators opt into attacker network, collateral can be slashed",
+    "dos": "totalEntities() counter manipulation shifts vault addresses"
+  },
+
+  "mitigation": {
+    "current": "VaultConfigurator.create() does atomic init in 1 tx — but not enforced on-chain",
+    "recommended": [
+      "Add onlyOwner modifier to setDelegator/setSlasher",
+      "Or embed setter calls inside initialize() for atomic creation",
+      "Or require msg.sender == VaultConfigurator in setters"
+    ]
+  },
+
+  "prior_audits": [
+    {
+      "auditor": "Certora",
+      "finding_id": "L-05",
+      "title": "Initialization can be front-run for configuration Griffing",
+      "status": "Partially Fixed (code comments) — comments regressed in current code"
+    },
+    {
+      "auditor": "Statemind",
+      "finding_id": "INFORMATIONAL-25",
+      "title": "setDelegator/setSlasher callable without initialize()",
+      "status": "Client dismissed: 'Vault is deployed only by MigratableFactory'"
+    }
+  ],
+
+  "escalation_strategy": {
+    "check_list": [
+      "Does the protocol use CREATE2/CREATE3 with predictable salt? → address prediction",
+      "Is initialization multi-step (create in tx1, configure in tx2)? → frontrun window",
+      "Do setter functions have msg.sender checks? → permissionless if not",
+      "Are one-shot flags (isInitialized) the only guard? → first-caller-wins",
+      "Is there an atomic configurator? → is it enforced or optional?",
+      "Can attacker deploy valid entities via the same factory? → bypass isEntity checks"
+    ],
+    "escalation_from_low_to_medium": "Show CREATE2 salt is predictable + no ACL on setter",
+    "escalation_from_medium_to_high": "Show attacker can deploy factory-registered entity pointing to predicted address + permanent lock after setSlasher"
+  },
+
+  "search_keywords": [
+    "setDelegator", "setSlasher", "setController", "setModule",
+    "isInitialized", "isDelegatorInitialized", "isSlasherInitialized",
+    "CREATE2", "deterministic", "salt", "totalEntities",
+    "frontrun", "front-run", "race condition", "griefing",
+    "one-shot", "first-caller", "permissionless setter",
+    "initialization", "two-step", "multi-step",
+    "VaultConfigurator", "atomic", "factory.create"
+  ],
+
+  "related_findings": ["SYM-002"]
+}

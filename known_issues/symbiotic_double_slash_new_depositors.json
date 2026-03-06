@@ -1,0 +1,128 @@
+{
+  "id": "SYM-002",
+  "title": "Double Slash — New Depositors Punished for Historical Incidents via Frozen Snapshot",
+  "category": "economic",
+  "subcategory": "historical_snapshot_vs_current_balance",
+  "severity": "MEDIUM-HIGH",
+  "protocol": "symbiotic-core",
+  "version": "v1",
+  "status": "confirmed",
+
+  "pattern": {
+    "type": "snapshot_current_mismatch",
+    "description": "Slashable stake is computed from a historical checkpoint (activeStakeAt(captureTimestamp)) but the burn executes against the current vault balance (activeStake()). New deposits between sequential slashes for the same captureTimestamp are burned for pre-deposit incidents.",
+    "code_signatures": [
+      "activeStakeAt",
+      "activeStake",
+      "onSlash",
+      "_slashableStake",
+      "cumulativeSlash",
+      "latestSlashedCaptureTimestamp",
+      "upperLookupRecent",
+      "Checkpoints.Trace256"
+    ],
+    "solidity_patterns": [
+      "activeStakeAt\\(timestamp",
+      "activeStake\\(\\)",
+      "_activeStake\\.push\\(Time\\.timestamp\\(\\)",
+      "cumulativeSlash.*subnetwork.*operator"
+    ],
+    "invariant_violated": "Depositors who join after captureTimestamp T should not lose funds to slashes for incidents at T. The historical read (activeStakeAt) and current write (onSlash) are decoupled — no global cap per (vault, captureTimestamp).",
+    "generalizable_to": [
+      "Any protocol where slashable amount uses historical snapshot but execution uses current balance",
+      "Any per-operator slash tracking without global vault-level cap per incident",
+      "Any restaking protocol with independent operator limits (FullRestakeDelegator pattern)",
+      "Any checkpoint-based historical query system where writes go to current timestamp"
+    ]
+  },
+
+  "attack_flow": [
+    "1. Vault has 1000 USDC at captureTimestamp T, operators A and B each have 50% (NRD)",
+    "2. Network slashes operator A at T → vault burns 500 → vault = 500",
+    "3. New depositor Carol deposits 500 → vault = 1000",
+    "4. Network slashes operator B at same captureTimestamp T",
+    "5. activeStakeAt(T) = 1000 (historical, frozen) → stakeAt(B, T) = 500",
+    "6. vault.onSlash(500, T) → burns from activeStake() = 1000 (includes Carol's deposit)",
+    "7. Carol loses ~250 USDC for incident that happened before her deposit"
+  ],
+
+  "delegator_comparison": {
+    "NetworkRestakeDelegator": {
+      "shares_based": true,
+      "sum_stakeAt_equals_vault": true,
+      "severity_without_new_deposits": "LOW (total slash = vault_at_T, arguably correct)",
+      "severity_with_new_deposits": "MEDIUM (new depositors fund old incidents)"
+    },
+    "FullRestakeDelegator": {
+      "shares_based": false,
+      "sum_stakeAt_equals_vault": false,
+      "severity_without_new_deposits": "MEDIUM (sum can exceed vault, but second slash is no-op if vault empty)",
+      "severity_with_new_deposits": "HIGH (sum slashed >> vault_at_T, new depositors drain completely)"
+    }
+  },
+
+  "root_cause": {
+    "read_side": "activeStakeAt(captureTimestamp) reads immutable historical checkpoint — never modified by subsequent slashes",
+    "write_side": "_activeStake.push(Time.timestamp(), ...) writes new checkpoint at CURRENT time, not at captureTimestamp",
+    "gap": "Checkpoint at captureTimestamp is permanently frozen; onSlash reduces current balance which includes post-T deposits",
+    "missing_invariant": "No mapping(vault => mapping(captureTimestamp => totalSlashed)) — no global cap per incident"
+  },
+
+  "per_operator_tracking": {
+    "storage": "_cumulativeSlash[subnetwork][operator] — strictly per-operator",
+    "ordering_guard": "latestSlashedCaptureTimestamp[subnetwork][operator] — per-operator, does NOT prevent different operators at same captureTs",
+    "missing": "Global per-vault per-captureTimestamp cumulative tracker"
+  },
+
+  "impact": {
+    "new_depositor_loss": "New depositors lose funds for pre-deposit misbehavior",
+    "over_slashing_frd": "With FullRestakeDelegator, total slashed can exceed vault value at captureTimestamp",
+    "misleading_events": "Slash events may report amounts that were not actually burned (vault was empty)",
+    "cross_subnetwork": "Same operator in multiple subnetworks compounds the effect"
+  },
+
+  "mitigation": {
+    "current": "None — Symbiotic acknowledged as 'non-trivial to fix'",
+    "recommended": [
+      "Add global cap: mapping(bytes32 => mapping(uint48 => uint256)) totalSlashedAt",
+      "In _slashableStake: cap = activeStakeAt(T) - totalSlashedAt[subnetwork][T]",
+      "Or: VetoSlasher resolver monitors cumulative slash per captureTs off-chain"
+    ]
+  },
+
+  "prior_audits": [
+    {
+      "auditor": "Cantina",
+      "finding_id": "M-04",
+      "title": "Potential Over-Slashing in Multi-Operator and Multi-Subnetwork Scenarios",
+      "status": "Acknowledged — Symbiotic: 'non-trivial to fix'"
+    }
+  ],
+
+  "escalation_strategy": {
+    "check_list": [
+      "Does slash computation use historical snapshot? → check for stakeAt(timestamp) vs activeStake()",
+      "Does onSlash burn from current balance? → check if _activeStake.push uses Time.timestamp()",
+      "Is slash tracking per-operator only? → check for global cap per captureTimestamp",
+      "Can multiple operators be slashed for same captureTimestamp? → check latestSlashedCaptureTimestamp scope",
+      "Does the delegator have independent limits per operator? → FullRestakeDelegator amplifies this",
+      "Can new deposits enter between sequential slashes? → permissionless deposit + no slash lock"
+    ],
+    "escalation_from_low_to_medium": "Show NRD: new depositors fund old incidents (numerical trace with checkpoint history)",
+    "escalation_from_medium_to_high": "Show FRD: independent limits → Σ stakeAt >> vault_at_T → total slash exceeds historical stake"
+  },
+
+  "search_keywords": [
+    "activeStakeAt", "activeStake", "onSlash", "slashableStake",
+    "cumulativeSlash", "cumulativeSlashAt", "captureTimestamp",
+    "latestSlashedCaptureTimestamp", "checkpoint", "snapshot",
+    "historical", "frozen", "upperLookupRecent", "Trace256",
+    "double slash", "over-slash", "multi-operator",
+    "new deposit", "depositor", "post-deposit",
+    "per-operator", "global cap", "NetworkRestakeDelegator",
+    "FullRestakeDelegator", "operatorNetworkLimit",
+    "operatorNetworkShares", "stakeAt"
+  ],
+
+  "related_findings": ["SYM-001"]
+}

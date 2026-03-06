@@ -6,12 +6,23 @@ Comprehensive validation of bug bounty findings.
 
 import re
 import os
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
 from .git_analyzer import GitAnalyzer
 from .scope_checker import ScopeChecker
+
+# Import KB
+try:
+    from known_issues_db import KnownIssuesDB
+except ImportError:
+    sys.path.insert(0, str(Path(__file__).parent))
+    try:
+        from known_issues_db import KnownIssuesDB
+    except ImportError:
+        KnownIssuesDB = None
 
 
 class FindingValidator:
@@ -30,6 +41,12 @@ class FindingValidator:
             self.git_analyzer = None
 
         self.scope_checker = ScopeChecker(program_config.get("scope", {}))
+
+        # Initialize KB
+        self.kb = None
+        if KnownIssuesDB:
+            self.kb = KnownIssuesDB()
+            self.kb.load()
 
     def validate(self, finding_description: str,
                 target_contract: str = None,
@@ -60,6 +77,7 @@ class FindingValidator:
             ("no_recent_fix", self._check_no_recent_fix, target_contract, target_function),
             ("git_sync_status", self._check_git_sync, None, None),
             ("trusted_role_dependency", self._check_trusted_role, finding_description, None),
+            ("known_issue_match", self._check_known_issues, finding_description, target_contract),
         ]
 
         for check_name, check_func, arg1, arg2 in checks:
@@ -315,6 +333,49 @@ class FindingValidator:
             check["message"] = f"Finding requires trusted role compromise: {', '.join(set(roles))}"
         else:
             check["message"] = "No trusted role dependency detected"
+
+        return check
+
+    def _check_known_issues(self, description: str, contract: str) -> Dict:
+        """Cross-reference finding against Known Issues KB for escalation."""
+        check = {
+            "passed": True,
+            "message": "",
+            "penalty": 0,  # KB match is a BONUS, not a penalty
+            "details": {"kb_matches": [], "escalation_hints": []}
+        }
+
+        if not self.kb:
+            check["message"] = "Known Issues KB not available"
+            return check
+
+        matches = self.kb.match_finding(description, contract=contract)
+
+        if matches:
+            check["details"]["kb_matches"] = [
+                {
+                    "id": m["finding_id"],
+                    "title": m["title"],
+                    "severity": m["severity"],
+                    "score": m["score"],
+                    "matched_on": m["matched_on"],
+                    "prior_audits": m.get("prior_audits", [])
+                }
+                for m in matches[:3]
+            ]
+            check["details"]["escalation_hints"] = matches[0].get("escalation_checklist", [])
+
+            top = matches[0]
+            auditors = [a["auditor"] for a in top.get("prior_audits", [])]
+            audit_str = f" (confirmed by {', '.join(auditors)})" if auditors else ""
+            check["message"] = (
+                f"Matches known issue {top['finding_id']}: {top['title'][:50]}"
+                f"{audit_str} — use 'kb escalate {top['finding_id']}' for strategy"
+            )
+            # BOOST likelihood instead of penalizing
+            check["penalty"] = -15  # negative = bonus
+        else:
+            check["message"] = "No matching known issues (novel finding)"
 
         return check
 
